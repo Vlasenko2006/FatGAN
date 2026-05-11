@@ -1,0 +1,98 @@
+# FatGAN Configuration File
+# ============================
+
+# Image Settings
+image:
+  nx: 272  # Image width
+  ny: 408  # Image height
+  num_channels: 3  # 3 for RGB, 1 for grayscale
+
+# Model Architecture
+model:
+  # Initial dimensions before upsampling
+  nx_in: 60
+  ny_in: 70
+  
+  # Noise dimension (should be same order or one order less than number of training images)
+  noise_dim: 685  # Default: nx * 5 + 5
+  
+  # First layer hidden dimension
+  hidden_dim: 384
+  
+  # Convolution kernel size
+  kernel_size: 4
+  
+  # Number of repeated conv blocks
+  num_repeats: 5
+  
+  # Dropout rate
+  dropout: 0.1
+
+# Training Parameters
+training:
+  batch_size: 24
+  learning_rate: 0.0002  # 0.0001 * 0.2
+  pretrain_epochs: 0  # Disabled - modern GANs don't need pretraining
+  gan_epochs: 500  # Reduced from 300000 for initial training
+  
+  # Label smoothing rate (for discriminator confidence)
+  smoothing: 0.04
+  
+  # Gradient accumulation steps
+  accumulation_steps: 1  # 8 * 2
+  
+  # Save checkpoints every N epochs
+  save_after_nepochs: 5
+  
+  # Starting epoch (0 for new training, >0 to resume)
+  start_epoch: 0
+  
+  # Set to true to start fresh, false to load checkpoint
+  start_from_scratch: true
+
+# Anti-Mode Collapse Features
+anti_mode_collapse:
+  # Minibatch discrimination (adds batch diversity info to discriminator)
+  # Helps discriminator detect when generator produces similar images
+  use_minibatch_stddev: true
+  
+  # Diversity loss weight (encourages generator to produce varied images)
+  # 0.0 = disabled, 0.01-0.05 = typical range
+  diversity_weight: 0.01
+
+# Adaptive Training (balances Generator/Discriminator training)
+adaptive_training:
+  # Enable adaptive alternating scheme
+  enabled: true
+  
+  # Adaptation check frequency: checks every (ratio * batches_per_epoch) batches
+  # E.g., 0.25 = check 4 times per epoch (every 25% of dataset)
+  adaptation_check_ratio: 0.25
+  
+  # Discriminator accuracy thresholds (overall accuracy on real + fake)
+  # Format: [balanced_min, balanced_max, strong_dominance]
+  accuracy_thresholds:
+    balanced_min: 0.55  # Below this: G dominates
+    balanced_max: 0.75  # Above this: D dominates
+    strong_dominance: 0.85  # Very strong D dominance
+  
+  # Training iteration ratios [D_iterations, G_iterations]
+  training_ratios:
+    g_dominates: [3, 1]  # D accuracy < balanced_min
+    balanced: [1, 1]     # balanced_min <= D accuracy <= balanced_max
+    d_dominates: [1, 2]  # balanced_max < D accuracy < strong_dominance
+    d_strong: [1, 3]     # D accuracy >= strong_dominance
+
+# Paths
+paths:
+  # Path to training images  
+  images: "./curlu_resized/"
+  
+  # Path to save checkpoints
+  checkpoints: "./checkpoints4/"
+  
+  # Path to load checkpoints (when resuming training)
+  load_checkpoints: "./checkpoints4/"
+  
+  # Path to save generated results
+  results: "./results4/"

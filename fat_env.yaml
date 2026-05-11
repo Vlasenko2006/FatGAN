@@ -9,3 +9,4 @@ dependencies:
     - torchvision
     - tqdm
     - pillow
+    - pyyaml

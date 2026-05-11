@@ -23,6 +23,7 @@ runs safely and any possible damages to your equipment. You run it under your ow
 
 
 import os
+import yaml
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -34,53 +35,68 @@ from model import Generator, Discriminator
 from ImageDataset import ImageDataset
 
 
+# =============== Load Configuration ===============
+print("Loading configuration from config.yaml...")
+with open('config.yaml', 'r') as f:
+    config = yaml.safe_load(f)
 
-
-# Size of generated image
-nx_im = 136
-ny_im = 204
-image_size = (nx_im, ny_im) 
-
-
-# Note! if images differ a lott (color/featuers) 
-# the noise_dim should be of the same order or 
-# one order less than the number of images 
-# in the training set
-noise_dim = int(nx_im * 5) + 5  
-
+# Image settings
+nx_im = config['image']['nx']
+ny_im = config['image']['ny']
+image_size = (nx_im, ny_im)
+num_channels = config['image']['num_channels']
 
 # Model hyperparameters
-
-nx = 60
-ny = 70
-first_layer_hidden_dim = 128 
-num_channels = 3 # num_channels is the number of colours in your image (apparently, it is 3 or 1)
-kernel_size = 4 # kernel_size in convolution layers
-num_repeats=3 # number of repeated conv blocks.
-
+nx = config['model']['nx_in']
+ny = config['model']['ny_in']
+noise_dim = config['model']['noise_dim']
+first_layer_hidden_dim = config['model']['hidden_dim']
+kernel_size = config['model']['kernel_size']
+num_repeats = config['model']['num_repeats']
+dropout = config['model']['dropout']
 
 # Training settings
-batch_size = 10
-dropout = 0.2
-learning_rate = 0.0001 * 0.2 
-pretrain_epochs = 8
-gan_epochs = 300000
-smoothing = 0.04  # rate of underconfidence for discriminator
-accumulation_steps= 8 * 2
+batch_size = config['training']['batch_size']
+learning_rate = config['training']['learning_rate']
+pretrain_epochs = config['training']['pretrain_epochs']
+gan_epochs = config['training']['gan_epochs']
+smoothing = config['training']['smoothing']
+accumulation_steps = config['training']['accumulation_steps']
+save_after_nepochs = config['training']['save_after_nepochs']
+start_epoch = config['training']['start_epoch']
+start_from_scratch = config['training']['start_from_scratch']
 
+# Paths
+path_to_images = config['paths']['images']
+path = config['paths']['checkpoints']
+path_to_saved_checkpoints = config['paths']['load_checkpoints']
+path_to_results = config['paths']['results']
 
-# IO parameters
-path = "specify a folder where you want to save checkpoints"
-path_to_saved_checkpoints = " path to the saved chcekpoints, if you do not start from scratch"
-path_to_results = "specify a folder where you want to save results"
-path_to_images = "../../../cats/"
-start_epoch = 0 # set to 0 if you start training from scratch, or to the epoch if you continue it from the saved checkpoint 
-start_from_scratch = True
-save_after_nepochs = 50
+# Adaptive training settings
+adaptive_config = config.get('adaptive_training', None)
 
+# Anti-mode collapse features
+anti_collapse_config = config.get('anti_mode_collapse', {})
+use_minibatch_stddev = anti_collapse_config.get('use_minibatch_stddev', True)
+diversity_weight = anti_collapse_config.get('diversity_weight', 0.0)
 
+# Create necessary directories
 os.makedirs(path, exist_ok=True)
+os.makedirs(path_to_results, exist_ok=True)
+
+print(f"Configuration loaded successfully!")
+print(f"Image size: {nx_im}x{ny_im}, Noise dim: {noise_dim}")
+print(f"Checkpoints: {path}")
+print(f"Results: {path_to_results}")
+print(f"Training images: {path_to_images}")
+print("="*60)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+num_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
+print(f"Device: {device}")
+print(f"Number of GPUs available: {num_gpus}")
+if num_gpus > 1:
+    print(f"Using DataParallel with {num_gpus} GPUs")
+print("="*60)
 
 # Transforms
 transform = transforms.Compose([
@@ -108,8 +124,15 @@ generator = Generator(noise_dim,
 
 
 discriminator = Discriminator(image_size = image_size,
-                              num_channels = num_channels
+                              num_channels = num_channels,
+                              use_minibatch_stddev=use_minibatch_stddev
                               ).to(device)
+
+# Wrap models with DataParallel if multiple GPUs are available
+if num_gpus > 1:
+    generator = nn.DataParallel(generator)
+    discriminator = nn.DataParallel(discriminator)
+    print(f"Models wrapped with DataParallel across {num_gpus} GPUs")
 
 # Optimizers and Loss
 g_pretrain_optimizer = optim.Adam(generator.parameters(), lr=1e-5, betas=(0.5, 0.999))
@@ -142,6 +165,7 @@ else:
                   )
 # Train the GAN
 print("Starting GAN training...")
+print(f"Anti-mode collapse: Minibatch stddev={use_minibatch_stddev}, Diversity weight={diversity_weight}")
 train_gan(generator,
           discriminator,
           g_optimizer, 
@@ -156,5 +180,7 @@ train_gan(generator,
           path_to_results=path_to_results, 
           accumulation_steps=accumulation_steps,
           save_after_nepochs= save_after_nepochs,
-          start_epoch = start_epoch
+          start_epoch = start_epoch,
+          adaptive_config=adaptive_config,
+          diversity_weight=diversity_weight
           )
